@@ -26,13 +26,79 @@ app.use(express.json())
 // Hosting platforms such as Render assign the port through the environment
 const PORT = process.env.PORT || 9000
 
-app.listen(PORT, () => {
+app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server is Running on port ${PORT}`)
 })
 
-mongoose.connect(process.env.Mongo_url)
-    .then(() => console.log("Connected to MongoDB"))
-    .catch((err) => console.log("Not Connected to MongoDB:", err))
+const MONGO_URI = process.env.Mongo_url || process.env.MONGO_URL || process.env.MONGODB_URI
+
+if (!MONGO_URI) {
+    console.error("MongoDB connection error: Missing Mongo_url, MONGO_URL, or MONGODB_URI environment variable")
+} else {
+    mongoose.connect(MONGO_URI, {
+        serverSelectionTimeoutMS: 10000
+    })
+        .then(() => console.log("Connected to MongoDB"))
+        .catch((err) => console.error("Not Connected to MongoDB:", err.message || err))
+}
+
+mongoose.connection.on("error", (err) => {
+    console.error("MongoDB runtime error:", err.message || err)
+})
+
+mongoose.connection.on("disconnected", () => {
+    console.warn("MongoDB disconnected")
+})
+
+const MONGO_READY_STATES = {
+    0: "disconnected",
+    1: "connected",
+    2: "connecting",
+    3: "disconnecting"
+}
+
+const getDatabaseStatus = async () => {
+    const readyState = mongoose.connection.readyState
+    const stateLabel = MONGO_READY_STATES[readyState] || "unknown"
+
+    if (readyState !== 1 || !mongoose.connection.db) {
+        return {
+            connected: false,
+            status: stateLabel
+        }
+    }
+
+    try {
+        await mongoose.connection.db.admin().ping()
+        return {
+            connected: true,
+            status: "connected"
+        }
+    } catch (err) {
+        return {
+            connected: false,
+            status: "error",
+            error: err.message
+        }
+    }
+}
+
+app.get("/", (req, res) => {
+    res.status(200).json({
+        status: "OK",
+        message: "Lab Management System backend is running"
+    })
+})
+
+app.get("/api/health", async (req, res) => {
+    const database = await getDatabaseStatus()
+    res.status(200).json({
+        status: "OK",
+        message: "Lab Management System backend is running",
+        timestamp: new Date().toISOString(),
+        database
+    })
+})
 
 // ----------------------------------------------------
 // SCHEMAS & MODELS
